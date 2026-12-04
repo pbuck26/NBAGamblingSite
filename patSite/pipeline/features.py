@@ -1,6 +1,7 @@
 """Pre-game features. Each game's features use only games that finished before it,
 so the model never sees the result it is predicting."""
 from collections import defaultdict, deque
+from datetime import timedelta
 
 ELO_START = 1500.0
 ELO_MEAN = 1505.0
@@ -62,11 +63,28 @@ def update_elo(home, away, home_edge, margin):
     away.elo -= shift
 
 
-def compute(games):
+def results_visible(pending, game_date, lag_days):
+    """Pop and yield the finished games whose results are known for a game on game_date.
+
+    With lag_days=0 that is every earlier game. With lag_days=1 results from the day before
+    are held back, which is what is safely known when the opening line is posted."""
+    cutoff = game_date - timedelta(days=lag_days + 1)
+    while pending and (lag_days == 0 or pending[0].game_date <= cutoff):
+        yield pending.popleft()
+
+
+def compute(games, lag_days=0):
     """Feature rows for games (objects with Game's attributes), in chronological order."""
     teams = defaultdict(TeamState)
+    pending = deque()   # finished games whose results aren't visible yet
     rows = []
     for g in sorted(games, key=lambda g: (g.start_time, g.id)):
+        for done in results_visible(pending, g.game_date, lag_days):
+            margin = done.home_score - done.away_score
+            update_elo(teams[done.home_team], teams[done.away_team],
+                       0.0 if done.neutral_site else ELO_HOME_EDGE, margin)
+            teams[done.home_team].record(margin)
+            teams[done.away_team].record(-margin)
         home, away = teams[g.home_team], teams[g.away_team]
         home.start_season(g.season)
         away.start_season(g.season)
@@ -90,10 +108,7 @@ def compute(games):
             "away_ml": g.away_ml,
         })
         if g.completed:
-            margin = g.home_score - g.away_score
-            update_elo(home, away, home_edge, margin)
-            home.record(margin)
-            away.record(-margin)
+            pending.append(g)
         # Scheduled games count for rest too, so tomorrow's back-to-back is flagged tonight.
         if g.completed or g.state in ("pre", "in"):
             home.last_date = away.last_date = g.game_date

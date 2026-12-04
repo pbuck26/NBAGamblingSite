@@ -1,14 +1,51 @@
 """Live track record from graded picks. Pure Python so the web app stays light."""
 from statistics import mean
 
-FEATURE_LABELS = {
-    "home_court": "Home court (adjusts the home bonus already in the Elo gap)",
-    "elo_diff": "Elo rating gap (per 100 pts)",
-    "form_diff": "Last-10-games margin gap (per 10 pts)",
-    "season_margin_diff": "Season scoring margin gap (per 10 pts)",
-    "rest_diff": "Extra rest days",
-    "home_b2b": "Home team on a back-to-back",
-    "away_b2b": "Away team on a back-to-back",
+PERIOD_LABELS = {"development": "Development", "holdout": "Holdout", "forward": "Newest games"}
+GROUP_LABELS = {
+    "strength": "Team strength vs the line",
+    "market": "Shape of the line",
+    "schedule": "Schedule and travel",
+    "motivation": "Motivation",
+    "public": "Public money",
+    "line_errors": "The line's recent misses",
+    "movement": "Line movement",
+    "referees": "Referees",
+    "availability": "Missing players",
+}
+INPUT_LABELS = {
+    "home_bias": "Home team, every game",
+    "elo_gap": "Elo rating vs the line",
+    "form_diff": "Scoring margin, last 10 games",
+    "season_margin_diff": "Scoring margin, season",
+    "mkt_logit": "How heavily the line favors the home team",
+    "spread_gap": "Point spread and moneyline disagree",
+    "total_slope": "Favorite in a high-scoring game",
+    "rest_diff": "Days of rest",
+    "b2b_diff": "Second night of a back-to-back",
+    "games_last4_diff": "Games in the last 4 nights",
+    "games_last7_diff": "Games in the last 7 nights",
+    "travel_diff": "Distance traveled since the last game",
+    "tz_east_diff": "Time zones crossed going east",
+    "altitude_visit": "Visitor arriving at altitude (Denver, Utah)",
+    "away_road_trip": "Length of the visitor's road trip",
+    "home_first_back": "Home team's first game back from a long trip",
+    "ot_prev_diff": "Overtime in the previous game",
+    "tank_diff": "Losing team late in the season",
+    "stakes_diff": "Nothing left to play for",
+    "playoff_slope": "Favorite in a playoff game",
+    "natl_tv_fav": "Favorite on national TV",
+    "tv_rate_diff": "How often the team is on national TV",
+    "resid10_diff": "Wins vs the line, last 10 games",
+    "cover10_diff": "Margin vs the spread, last 10 games",
+    "cover_season_diff": "Margin vs the spread, season",
+    "line_move": "Line movement since it opened",
+    "ref_home": "Referee crew's history with home teams",
+    "ref_fav": "Referee crew's history with favorites",
+    "missing_diff": "Share of production missing",
+    "fresh_missing_diff": "Share of production newly missing",
+    "star_out_diff": "A top-two player missing",
+    "prev_missing_diff": "Share of production missing last game",
 }
 
 

@@ -76,6 +76,38 @@ class Game(db.Model):
         return to_et(self.start_time)
 
 
+class GameDetail(db.Model):
+    """Extra data about a game for the line-correction model: opening and closing lines,
+    schedule context, referees, box score and the pre-game injury report."""
+    __tablename__='game_details'
+    game_id         = db.Column(db.String(32), db.ForeignKey('games.id'), primary_key=True)
+    national_tv     = db.Column(db.Boolean, nullable=True)
+    periods         = db.Column(db.Integer, nullable=True)       # 5+ means overtime
+    venue_city      = db.Column(db.String(64), nullable=True)
+    # Season records as ESPN shows them: after the game once it is final, before it otherwise.
+    home_wins       = db.Column(db.Integer, nullable=True)
+    home_losses     = db.Column(db.Integer, nullable=True)
+    away_wins       = db.Column(db.Integer, nullable=True)
+    away_losses     = db.Column(db.Integer, nullable=True)
+    # "close" is the latest line seen, which is the closing line once the game is final.
+    # Spreads are the home team's (negative = home favored).
+    open_home_ml    = db.Column(db.Integer, nullable=True)
+    open_away_ml    = db.Column(db.Integer, nullable=True)
+    close_home_ml   = db.Column(db.Integer, nullable=True)
+    close_away_ml   = db.Column(db.Integer, nullable=True)
+    open_spread     = db.Column(db.Float, nullable=True)
+    close_spread    = db.Column(db.Float, nullable=True)
+    open_total      = db.Column(db.Float, nullable=True)
+    close_total     = db.Column(db.Float, nullable=True)
+    referees        = db.Column(db.JSON, nullable=True)           # list of names
+    players         = db.Column(db.JSON, nullable=True)           # {"home": [...], "away": [...]} box lines
+    # Snapshot from the last sync before tip-off; never updated afterwards.
+    injuries        = db.Column(db.JSON, nullable=True)           # {"home": [...], "away": [...]}
+    bpi_home_prob   = db.Column(db.Float, nullable=True)          # ESPN's own pre-game prediction
+    pregame_at      = db.Column(db.DateTime, nullable=True)
+    summary_checked = db.Column(db.Boolean, nullable=False, default=False)  # final summary fetched
+
+
 class Prediction(db.Model):
     """The model's pick for a game. Updated until tip-off, then graded once final."""
     __tablename__='predictions'

@@ -5,7 +5,7 @@ from flask_login import current_user, logout_user, login_required
 from sqlalchemy import func
 from patSite.clock import to_et, today_et
 from patSite.forms import ContactForm
-from patSite.stats import FEATURE_LABELS, track_record
+from patSite.stats import GROUP_LABELS, INPUT_LABELS, PERIOD_LABELS, track_record
 
 
 routes_blueprint = Blueprint('routes_blueprint', __name__,
@@ -21,6 +21,10 @@ def american_odds(odds):
 @routes_blueprint.app_template_filter('pct')
 def percent(value, digits=0):
     return '–' if value is None else f'{value * 100:.{digits}f}%'
+
+@routes_blueprint.app_template_filter('signed')
+def signed(value, digits=4):
+    return '–' if value is None else f'{value:+.{digits}f}'
 
 @routes_blueprint.app_template_filter('units')
 def units(value):
@@ -63,7 +67,9 @@ def performance():
     record=track_record(graded),
     recent=graded[:50],
     run=run,
-    feature_labels=FEATURE_LABELS)
+    period_labels=PERIOD_LABELS,
+    group_labels=GROUP_LABELS,
+    input_labels=INPUT_LABELS)
 
 @routes_blueprint.route("/contact", methods=['GET', 'POST'])
 @login_required
