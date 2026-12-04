@@ -1,11 +1,7 @@
 """Live track record from graded picks. Pure Python so the web app stays light."""
 from statistics import mean
 
-PERIOD_LABELS = {
-    "development": "Development (games used to build the model)",
-    "holdout": "Holdout (first test on unseen games)",
-    "forward": "Newest games (since Nov 25, 2026)",
-}
+PERIOD_LABELS = {"development": "Development", "holdout": "Holdout", "forward": "Newest games"}
 GROUP_LABELS = {
     "strength": "Team strength vs the line",
     "market": "Shape of the line",

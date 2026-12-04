@@ -44,7 +44,7 @@ def test_performance_page_with_record_and_backtest(client, season, monkeypatch):
     assert "Most recent 6 graded picks" in html
     assert "Late model: against the closing line" in html and "Early model: against the opening line" in html
     assert "No bets are being flagged." in html or "Bets are being flagged." in html
-    assert "Development (games used to build the model)" in html
+    assert "the games used to build" in html and ">Development</th>" in html
     assert "Team-strength model on its own" in html
 
 

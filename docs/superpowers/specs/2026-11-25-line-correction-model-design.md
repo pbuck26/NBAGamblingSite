@@ -1,6 +1,6 @@
 # Line-correction model: design
 
-Date: 2026-11-25. Status: awaiting approval.
+Date: 2026-11-25. Status: approved and built 2026-12-04; see "As built" at the end.
 
 ## Intent
 
@@ -164,3 +164,63 @@ its last 200 out-of-sample predictions. This replaces the "model weight ≥ 0.1"
 - Exact definition of "late-season contention" from standings.
 - How the live job handles referees missing at the morning run (treat as unknown =
   neutral).
+
+## As built (2026-12-04)
+
+### Changes from the design above
+
+- **Two strictly separated input sets.** The design gave the opening-line model the referee
+  and missing-player inputs. Neither is known when an opening line is posted, so using them
+  there would have let the model "predict" news the line could not have had, and shown an
+  edge that isn't real. As built, the early (opening-line) model uses only what is known
+  at the open: it also holds back the previous day's results, and uses the previous game's
+  absences in place of the current game's. Referees, current absences and line movement
+  are in the late (closing-line) model only.
+- **Live picks use the late model by default.** The design had the opening-line model
+  making live picks. Both daily runs happen on game day, when the injury report is out and
+  the line has absorbed overnight news, so the late model matches what is known then, and
+  it is the one that uses the injury and referee inputs that were asked for. Its test (the
+  closing line) is also the stricter gate for flagging bets. `LIVE_ANCHOR=open` switches
+  the picks to the early model.
+- **Team strength enters as inputs, not as the old model's fitted probability** (Elo vs
+  the line, form, season margin). Same information, available from the first game, and no
+  nested walk-forward.
+- **Missing players in past games** means left off the box score or listed with an injury
+  or rest reason. A healthy player who simply wasn't used does not count, since nobody
+  knew that before tip-off.
+- **Team records** (for tanking and nothing-to-play-for) come from ESPN's record shown with
+  each 2026 game. A 2025-26 record includes games played before January 2026; no game
+  data from before 2026 is stored.
+- Play-in games are treated like playoff games.
+
+### Settings
+
+The only tuned setting is the ridge penalty, chosen as the lowest walk-forward log loss
+on development games from a fixed grid (10, 30, 100, 300, 1000, 3000): 1000 for the early
+model and 300 for the late one. It was committed (3c9eb5b) before the holdout was run.
+Every other constant (shrinkage, windows, thresholds) was set beforehand and not tuned.
+
+### Results
+
+Gain in log loss over the line, 90% range in brackets; positive means the model was the
+more accurate.
+
+| Model | Development (Jan–Jun, 615–624 games) | Holdout (Oct 21–Nov 24, 261 games) | Forward (Nov 25–Dec 3, 63 games) |
+|---|---|---|---|
+| Late, vs closing line | +0.0012 (−0.0021 to +0.0044) | −0.0014 (−0.0059 to +0.0028) | −0.0014 (−0.0108 to +0.0052) |
+| Early, vs opening line | +0.0003 (−0.0006 to +0.0011) | +0.0008 (−0.0009 to +0.0026) | −0.0016 (−0.0054 to +0.0023) |
+
+No evidence of an edge: every range includes zero, the late model was slightly worse than
+the closing line on the holdout, and the betting gate is closed for both models. With
+penalties this strong the fitted weights are tiny, so the model is close to the line
+itself. The holdout was run once and nothing was changed afterwards.
+
+No group of inputs showed a reliable gain on development games either. The largest were
+public money and missing players for the late model (+0.0007 each), with ranges that reach
+zero or below.
+
+### What this does and doesn't show
+
+About 260 holdout games can only reveal a large edge; a small one could be hiding inside
+these ranges. It does show that none of these inputs gives an obvious, bettable advantage
+over DraftKings' closing or opening moneylines on 2026 data.
