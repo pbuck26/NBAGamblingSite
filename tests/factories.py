@@ -13,8 +13,8 @@ def espn_event(event_id, start_utc, home, away, completed=False, home_score=None
     odds = []
     if home_ml is not None:
         odds = [{"provider": {"name": "Test"},
-                 "moneyline": {"home": {"close": {"odds": fmt(home_ml)}},
-                               "away": {"close": {"odds": fmt(away_ml)}}}}]
+                 "moneyline": {"home": {"open": {"odds": fmt(home_ml)}, "close": {"odds": fmt(home_ml)}},
+                               "away": {"open": {"odds": fmt(away_ml)}, "close": {"odds": fmt(away_ml)}}}}]
     return {
         "id": str(event_id),
         "date": start_utc.strftime("%Y-%m-%dT%H:%MZ"),
@@ -27,11 +27,54 @@ def espn_event(event_id, start_utc, home, away, completed=False, home_score=None
                 {"homeAway": "away", "team": {"displayName": away},
                  "score": str(away_score if away_score is not None else 0)},
             ],
-            "status": {"type": {"state": state or ("post" if completed else "pre"),
+            "status": {"period": 4 if completed else 0,
+                       "type": {"state": state or ("post" if completed else "pre"),
                                 "completed": completed}},
+            "broadcasts": [{"market": "home", "names": ["Local SN"]}],
             "odds": odds,
         }],
     }
+
+
+def espn_summary(event_id, pregame=False):
+    """A game summary trimmed from a real reply (Timberwolves at Thunder, 2026-03-15)."""
+    summary = {
+        "header": {"competitions": [{"competitors": [
+            {"homeAway": "home", "id": "25", "team": {"id": "25"}},
+            {"homeAway": "away", "id": "16", "team": {"id": "16"}}]}]},
+        "pickcenter": [{
+            "provider": {"id": "100", "name": "DraftKings"}, "spread": -8.5, "overUnder": 227.5,
+            "homeTeamOdds": {"moneyLine": -380}, "awayTeamOdds": {"moneyLine": 300},
+            "moneyline": {"home": {"close": {"odds": "-380"}, "open": {"odds": "-340"}},
+                          "away": {"close": {"odds": "+300"}, "open": {"odds": "+270"}}},
+            "pointSpread": {"home": {"close": {"line": "-8.5", "odds": "-118"}, "open": {"line": "-8.5", "odds": "-115"}},
+                            "away": {"close": {"line": "+8.5", "odds": "-102"}, "open": {"line": "+8.5", "odds": "-105"}}},
+            "total": {"over": {"close": {"line": "o227.5", "odds": "-115"}, "open": {"line": "o225.5", "odds": "-110"}},
+                      "under": {"close": {"line": "u227.5", "odds": "-105"}, "open": {"line": "u225.5", "odds": "-110"}}},
+        }],
+        "injuries": [{"team": {"id": "25"}, "injuries": [
+            {"status": "Out", "athlete": {"id": "4432166", "displayName": "Cade Cunningham"}}]}],
+    }
+    if pregame:
+        summary["predictor"] = {"homeTeam": {"id": "25", "gameProjection": "66", "teamChanceLoss": "34"},
+                                "awayTeam": {"id": "16", "gameProjection": "34"}}
+        return summary
+    keys = ["minutes", "points", "fieldGoalsMade-fieldGoalsAttempted", "rebounds", "assists", "plusMinus"]
+    summary["gameInfo"] = {"officials": [{"displayName": name} for name in
+                                         ("Sean Corbin", "Kevin Scott", "John Butler")]}
+    summary["boxscore"] = {"players": [
+        {"team": {"id": "16"}, "statistics": [{"keys": keys, "athletes": [
+            {"athlete": {"id": "3064514", "displayName": "Julius Randle"}, "starter": True,
+             "didNotPlay": False, "reason": "COACH'S DECISION", "stats": ["35", "32", "11-20", "8", "5", "-9"]},
+            {"athlete": {"id": "3195", "displayName": "Mike Conley"}, "starter": False,
+             "didNotPlay": True, "reason": "COACH'S DECISION", "stats": []},
+            {"athlete": {"id": "3032979", "displayName": "Dennis Schroder"}, "starter": False,
+             "didNotPlay": True, "reason": "LEFT HAMSTRING STRAIN", "stats": []}]}]},
+        {"team": {"id": "25"}, "statistics": [{"keys": keys, "athletes": [
+            {"athlete": {"id": "4278073", "displayName": "Shai Gilgeous-Alexander"}, "starter": True,
+             "didNotPlay": False, "stats": ["34:12", "31", "10-19", "5", "7", "+12"]}]}]},
+    ]}
+    return summary
 
 
 def synthetic_season(start, days, today, seed=7, games_per_day=6):

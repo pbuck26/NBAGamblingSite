@@ -42,6 +42,17 @@ def test_performance_page_with_record_and_backtest(client, season, monkeypatch):
     html = client.get("/performance").get_data(as_text=True)
     assert "Picks correct" in html and "Units won" in html
     assert "Most recent 6 graded picks" in html
-    assert "Walk-forward test on" in html
-    assert "Not enough games with moneylines yet" in html   # under MIN_BLEND_GAMES
-    assert "Elo rating gap" in html
+    assert "Late model: against the closing line" in html and "Early model: against the opening line" in html
+    assert "No bets are being flagged." in html or "Bets are being flagged." in html
+    assert "Development (games used to build the model)" in html
+    assert "Team-strength model on its own" in html
+
+
+def test_performance_page_ignores_a_backtest_saved_in_the_old_format(client, app):
+    from datetime import datetime
+    from patSite import db
+    from patSite.Models import ModelRun
+    db.session.add(ModelRun(created_at=datetime(2026, 11, 1, 12, 0), metrics={"games": 518, "blend": {}}))
+    db.session.commit()
+    html = client.get("/performance").get_data(as_text=True)
+    assert "being recalculated for the new model" in html

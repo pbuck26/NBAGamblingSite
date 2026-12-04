@@ -36,3 +36,6 @@ class Config:
     REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
     # The model trains and is evaluated only on games from this date on.
     DATA_START_DATE = date.fromisoformat(environ.get('DATA_START_DATE', '2026-01-01'))
+    # Which line-correction model makes the live picks: "close" (uses game-day news such as
+    # injuries and referees) or "open" (only what is known when a line first opens).
+    LIVE_ANCHOR = 'open' if environ.get('LIVE_ANCHOR') == 'open' else 'close'

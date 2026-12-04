@@ -20,8 +20,10 @@
   {% if slate_date %}<span class="text-body-secondary">{{ slate_date|long_date }}</span>{% endif %}
 </div>
 <p class="text-body-secondary mb-4">
-  Win probabilities come from a model trained only on 2026 games, using Elo ratings, recent form, rest and back-to-backs.
-  A <strong>value bet</strong> is flagged when the model's estimate, combined with the market's, expects at least a 3% return at the listed odds.
+  Win probabilities start from the betting line and adjust it for things the line may underweight: schedule and
+  travel, motivation, missing players, referees and where the line has been wrong lately. Only 2026 games are used.
+  A <strong>value bet</strong> is flagged when the model expects at least a 3% return at the listed odds, and only
+  while it has been more accurate than the line on recent games.
   <a href="{{ url_for('routes_blueprint.performance') }}">See how the model has done.</a>
 </p>
 

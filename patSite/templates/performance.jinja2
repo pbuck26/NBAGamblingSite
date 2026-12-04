@@ -72,91 +72,149 @@
 {% endif %}
 
 <h2 class="h5 mt-5">Backtest</h2>
-{% set m = run.metrics if run else None %}
-{% if m and m.games %}
+{% set m = run.metrics if run and run.metrics.version == 2 else None %}
+{% if m %}
 <p class="small text-body-secondary">
-  Walk-forward test on {{ m.games }} games from {{ m.start }} to {{ m.end }}: each day's games were predicted by a model
-  trained only on earlier games (data since {{ m.data_start }}). This is a simulation, not live results.
-  Bets are settled at the last line in the data, usually the closing line, which is the hardest price to beat.
-  Updated {{ run.created_at|et_stamp }}.
+  The model starts from the betting line and adjusts it for things the line may underweight. To test it, each day's
+  games were predicted by a model trained only on earlier games (data since {{ m.data_start }}), then compared with the
+  line itself. Accuracy is measured by log loss, where lower is better; "gain" is the line's log loss minus the
+  model's, so a positive gain means the model's probabilities were the more accurate. This is a simulation, not live
+  results. Updated {{ run.created_at|et_stamp }}.
 </p>
 
-<div class="table-responsive">
-  <table class="table table-sm numbers w-auto">
-    <thead><tr><th scope="col"></th><th scope="col" class="text-end">Accuracy</th><th scope="col" class="text-end">Log loss</th><th scope="col" class="text-end">Brier</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Model</th><td class="text-end">{{ m.model.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(m.model.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(m.model.brier) }}</td></tr>
-      <tr><th scope="row">Elo only</th><td class="text-end">{{ m.elo_only.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(m.elo_only.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(m.elo_only.brier) }}</td></tr>
-      <tr><th scope="row">Always pick home team</th><td class="text-end">{{ m.home_win_rate|pct(1) }}</td><td class="text-end">–</td><td class="text-end">–</td></tr>
-    </tbody>
-  </table>
+{% set live = m.correction[m.live_anchor] %}
+<div class="alert {{ 'alert-success' if live.gate.open else 'alert-secondary' }}">
+  {% if live.gate.model_log_loss is defined %}
+    <strong>{{ 'Bets are being flagged.' if live.gate.open else 'No bets are being flagged.' }}</strong>
+    Over its last {{ live.gate.games }} test games the model's log loss was {{ '%.4f'|format(live.gate.model_log_loss) }}
+    and the line's was {{ '%.4f'|format(live.gate.market_log_loss) }}.
+    Bets are flagged only while the model has been the more accurate of the two.
+  {% else %}
+    <strong>No bets are being flagged.</strong>
+    The model needs {{ live.gate.needed }} test games before it can be judged against the line; it has {{ live.gate.games }}.
+  {% endif %}
 </div>
 
-{% if m.vs_market %}
-<h3 class="h6 mt-3">Against the betting market ({{ m.vs_market.games }} games)</h3>
+{% for anchor, heading, blurb in [
+    ("close", "Late model: against the closing line",
+     "Uses everything known by tip-off, including who is out, the referees and how the line has moved. The closing line is the hardest price to beat."),
+    ("open", "Early model: against the opening line",
+     "Uses only what is known when a line first opens, usually the day before. Opening prices are often gone by the time a pick could be posted, so the return at the closing price is the cautious figure.")] %}
+{% set model = m.correction[anchor] %}
+<h3 class="h6 mt-4">{{ heading }}{% if anchor == m.live_anchor %} <span class="badge text-bg-secondary">used for the site's picks</span>{% endif %}</h3>
+<p class="small text-body-secondary">{{ blurb }} {{ model.inputs }} inputs, {{ model.trained_on }} games with lines.</p>
+{% if model.periods %}
 <div class="table-responsive">
-  <table class="table table-sm numbers w-auto">
-    <thead><tr><th scope="col"></th><th scope="col" class="text-end">Accuracy</th><th scope="col" class="text-end">Log loss</th><th scope="col" class="text-end">Brier</th></tr></thead>
+  <table class="table table-sm numbers">
+    <thead><tr>
+      <th scope="col">Period</th><th scope="col" class="text-end">Games</th>
+      <th scope="col" class="text-end">Line</th><th scope="col" class="text-end">Model</th>
+      <th scope="col" class="text-end">Gain</th><th scope="col" class="text-end">Likely range</th>
+      <th scope="col" class="text-end">Chance model is better</th>
+    </tr></thead>
     <tbody>
-      {% for label, key in [("Model", "model"), ("Market (margin removed)", "market"), ("Model + market combined", "combined")] %}
-      {% set s = m.vs_market[key] %}
-      <tr><th scope="row">{{ label }}</th><td class="text-end">{{ s.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(s.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(s.brier) }}</td></tr>
+      {% for name, p in model.periods.items() %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ period_labels.get(name, name) }}</th>
+        <td class="text-end">{{ p.games }}</td>
+        <td class="text-end">{{ '%.4f'|format(p.market.log_loss) }}</td>
+        <td class="text-end">{{ '%.4f'|format(p.model.log_loss) }}</td>
+        <td class="text-end">{{ p.gain|signed }}</td>
+        <td class="text-end text-nowrap">{{ p.gain_low|signed }} to {{ p.gain_high|signed }}</td>
+        <td class="text-end">{{ p.chance_better|pct }}</td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
-<p class="small text-body-secondary">
-  Lower log loss and Brier mean more accurate probabilities. To have an edge, the model has to beat the market here, not just pick winners.
-  {% if m.blend %}
-  The combined estimate weights the market by <strong>{{ '%.2f'|format(m.blend.market_weight) }}</strong> and the model by
-  <strong>{{ '%.2f'|format(m.blend.model_weight) }}</strong> (fitted on {{ m.blend.games }} games). A model weight near zero means the
-  model adds little beyond the betting line; below {{ m.min_model_weight }} the site flags no bets.
-  {% endif %}
-</p>
-
 <div class="table-responsive">
-  <table class="table table-sm numbers w-auto">
-    <caption class="caption-top">Bets chosen from the combined estimate</caption>
-    <thead><tr><th scope="col">Bet when expected return is at least</th><th scope="col" class="text-end">Bets</th><th scope="col" class="text-end">Won</th><th scope="col" class="text-end">Units</th><th scope="col" class="text-end">Return</th></tr></thead>
+  <table class="table table-sm numbers">
+    <caption class="caption-top">Simulated bets, 1 unit each, when the model expected at least {{ m.min_ev|pct }} return.
+      "Gated" counts only days when the model had beaten the line over its previous {{ model.gate.needed }} games, which is the site's rule.</caption>
+    <thead><tr>
+      <th scope="col">Period</th><th scope="col">Rule</th><th scope="col" class="text-end">Bets</th>
+      <th scope="col" class="text-end">Won</th><th scope="col" class="text-end">Units</th><th scope="col" class="text-end">Return</th>
+      {% if anchor == "open" %}<th scope="col" class="text-end">Return at closing price</th>
+      <th scope="col" class="text-end">Beat the closing price</th>{% endif %}
+    </tr></thead>
     <tbody>
-      {% for b in m.betting %}
-      <tr><td>{{ b.min_ev|pct }}{% if b.min_ev == m.site_min_ev %} (the site's rule){% endif %}</td><td class="text-end">{{ b.bets }}</td><td class="text-end">{{ b.wins }}</td><td class="text-end">{{ b.units|units }}</td><td class="text-end">{{ b.roi|pct(1) }}</td></tr>
+      {% for name, p in model.periods.items() %}
+      {% for rule, b in [("All", p.bets), ("Gated", p.gated_bets)] %}
+      <tr>
+        <th scope="row" class="fw-normal">{{ period_labels.get(name, name) }}</th>
+        <td>{{ rule }}</td>
+        <td class="text-end">{{ b.bets }}</td><td class="text-end">{{ b.wins }}</td>
+        <td class="text-end">{{ b.units|units }}</td><td class="text-end">{{ b.roi|pct(1) }}</td>
+        {% if anchor == "open" %}<td class="text-end">{{ b.roi_at_close|pct(1) }}</td>
+        <td class="text-end">{{ b.beat_close|pct }}</td>{% endif %}
+      </tr>
+      {% endfor %}
       {% endfor %}
     </tbody>
   </table>
 </div>
 {% else %}
-<p class="small text-body-secondary">Not enough games with moneylines yet ({{ m.games_with_odds }} so far) to compare the model with the market or test bets.</p>
+<p class="small text-body-secondary">Not enough games with lines yet for test predictions.</p>
 {% endif %}
 
-{% if m.calibration %}
-<h3 class="h6 mt-3">Calibration</h3>
+{% if model.groups %}
+<details class="mb-3">
+  <summary class="small">What each group of inputs adds, and the largest weights</summary>
+  <div class="table-responsive mt-2">
+    <table class="table table-sm numbers w-auto">
+      <caption class="caption-top">Each group on its own, on development games: gain over the line</caption>
+      <thead><tr><th scope="col">Group</th><th scope="col" class="text-end">Inputs</th><th scope="col" class="text-end">Gain</th><th scope="col" class="text-end">Likely range</th></tr></thead>
+      <tbody>
+        {% for g in model.groups %}
+        <tr><td>{{ group_labels.get(g.group, g.group) }}</td><td class="text-end">{{ g.inputs }}</td>
+          <td class="text-end">{{ g.gain|signed }}</td>
+          <td class="text-end text-nowrap">{{ g.gain_low|signed }} to {{ g.gain_high|signed }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if model.weights %}
+  <div class="table-responsive">
+    <table class="table table-sm numbers w-auto">
+      <caption class="caption-top">Ten largest weights (effect of a typical swing in the input; positive favors the home team)</caption>
+      <thead><tr><th scope="col">Input</th><th scope="col">Group</th><th scope="col" class="text-end">Weight</th></tr></thead>
+      <tbody>
+        {% for w in model.weights[:10] %}
+        <tr><td>{{ input_labels.get(w.input, w.input) }}</td><td>{{ group_labels.get(w.group, w.group) }}</td>
+          <td class="text-end">{{ w.weight|signed(3) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</details>
+{% endif %}
+{% endfor %}
+
+{% set base = m.base %}
+{% if base.games %}
+<h3 class="h6 mt-4">Team-strength model on its own</h3>
+<p class="small text-body-secondary">
+  The original model (Elo ratings, form and rest), tested the same way on {{ base.games }} games from {{ base.start }} to
+  {{ base.end }}. It picks winners reasonably but is less accurate than the line, so it is only used for games that
+  have no line yet.
+</p>
 <div class="table-responsive">
   <table class="table table-sm numbers w-auto">
-    <thead><tr><th scope="col">Model confidence</th><th scope="col" class="text-end">Games</th><th scope="col" class="text-end">Predicted</th><th scope="col" class="text-end">Actually won</th></tr></thead>
+    <thead><tr><th scope="col"></th><th scope="col" class="text-end">Accuracy</th><th scope="col" class="text-end">Log loss</th><th scope="col" class="text-end">Brier</th></tr></thead>
     <tbody>
-      {% for c in m.calibration %}
-      <tr><td>{{ c.range }}</td><td class="text-end">{{ c.games }}</td><td class="text-end">{{ c.predicted|pct(1) }}</td><td class="text-end">{{ c.actual|pct(1) }}</td></tr>
-      {% endfor %}
+      <tr><th scope="row" class="fw-normal">Team-strength model</th><td class="text-end">{{ base.model.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(base.model.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(base.model.brier) }}</td></tr>
+      <tr><th scope="row" class="fw-normal">Elo only</th><td class="text-end">{{ base.elo_only.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(base.elo_only.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(base.elo_only.brier) }}</td></tr>
+      {% if base.vs_market %}
+      <tr><th scope="row" class="fw-normal">Closing line ({{ base.vs_market.games }} games)</th><td class="text-end">{{ base.vs_market.market.accuracy|pct(1) }}</td><td class="text-end">{{ '%.4f'|format(base.vs_market.market.log_loss) }}</td><td class="text-end">{{ '%.4f'|format(base.vs_market.market.brier) }}</td></tr>
+      {% endif %}
+      <tr><th scope="row" class="fw-normal">Always pick the home team</th><td class="text-end">{{ base.home_win_rate|pct(1) }}</td><td class="text-end">–</td><td class="text-end">–</td></tr>
     </tbody>
   </table>
 </div>
 {% endif %}
-
-{% if m.coefficients %}
-<h3 class="h6 mt-3">What the model weighs</h3>
-<div class="table-responsive">
-  <table class="table table-sm numbers w-auto">
-    <thead><tr><th scope="col">Feature</th><th scope="col" class="text-end">Weight</th></tr></thead>
-    <tbody>
-      {% for name, weight in m.coefficients.items() %}
-      <tr><td>{{ feature_labels.get(name, name) }}</td><td class="text-end">{{ '%+.3f'|format(weight) }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-<p class="small text-body-secondary">Logistic-regression weights: positive values raise the home team's win probability.</p>
-{% endif %}
+{% elif run %}
+<div class="alert alert-secondary">The backtest is being recalculated for the new model and will appear after the next daily update.</div>
 {% else %}
 <div class="alert alert-secondary">The backtest runs once there are enough 2026 games in the database.</div>
 {% endif %}

@@ -1,6 +1,8 @@
-"""Scores, schedule and moneylines from ESPN's public scoreboard feed.
+"""Scores, schedule, betting lines and box scores from ESPN's public feeds.
 
-The feed is unofficial and undocumented, so parsing is defensive: anything
+The scoreboard lists a day's games; each game's summary adds its opening and closing
+lines, referees, box score, and (before tip-off only) the injury report and ESPN's own
+prediction. The feeds are unofficial and undocumented, so parsing is defensive: anything
 unexpected is skipped and logged rather than guessed at.
 """
 import json
@@ -102,6 +104,16 @@ def parse_event(event):
     status = ((comp.get("status") or event.get("status") or {}).get("type")) or {}
     completed = bool(status.get("completed"))
     home_ml, away_ml = parse_moneylines(comp.get("odds") or [])
+    home_wins, home_losses = _record(sides["home"])
+    away_wins, away_losses = _record(sides["away"])
+    details = {
+        "national_tv": any(b.get("market") == "national" for b in comp.get("broadcasts") or []),
+        "periods": (comp.get("status") or {}).get("period") if completed else None,
+        "venue_city": ((comp.get("venue") or {}).get("address") or {}).get("city"),
+        "home_wins": home_wins, "home_losses": home_losses,
+        "away_wins": away_wins, "away_losses": away_losses,
+        **parse_lines(comp.get("odds") or []),
+    }
     return {
         "id": str(event["id"]),
         "season": int(season.get("year") or _season_for(start)),
@@ -117,12 +129,153 @@ def parse_event(event):
         "away_score": _score(sides["away"]) if completed else None,
         "home_ml": home_ml,
         "away_ml": away_ml,
+        "details": details,
+    }
+
+
+LINE_FIELDS = ("open_home_ml", "open_away_ml", "close_home_ml", "close_away_ml",
+               "open_spread", "close_spread", "open_total", "close_total")
+
+
+def parse_lines(odds_list):
+    """Opening and latest moneyline, home spread and total from the first provider with a
+    moneyline. "close" is the latest line, which is the closing line once a game is final.
+    Missing values are None."""
+    for odds in odds_list:
+        moneyline, spread, total = (odds.get(k) or {} for k in ("moneyline", "pointSpread", "total"))
+        lines = {
+            "open_home_ml": _american(moneyline.get("home"), "open"),
+            "open_away_ml": _american(moneyline.get("away"), "open"),
+            "close_home_ml": _american(moneyline.get("home"), "close", "current"),
+            "close_away_ml": _american(moneyline.get("away"), "close", "current"),
+            "open_spread": _line(spread.get("home"), "open"),
+            "close_spread": _line(spread.get("home"), "close", "current"),
+            "open_total": _line(total.get("over"), "open"),
+            "close_total": _line(total.get("over"), "close", "current"),
+        }
+        if lines["close_home_ml"] is None or lines["close_away_ml"] is None:
+            lines["close_home_ml"] = parse_american((odds.get("homeTeamOdds") or {}).get("moneyLine"))
+            lines["close_away_ml"] = parse_american((odds.get("awayTeamOdds") or {}).get("moneyLine"))
+        if lines["close_home_ml"] is None or lines["close_away_ml"] is None:
+            continue
+        if lines["open_home_ml"] is None or lines["open_away_ml"] is None:
+            lines["open_home_ml"] = lines["open_away_ml"] = None
+        if lines["close_spread"] is None:
+            lines["close_spread"] = _number(odds.get("spread"))
+        if lines["close_total"] is None:
+            lines["close_total"] = _number(odds.get("overUnder"))
+        return lines
+    return dict.fromkeys(LINE_FIELDS)
+
+
+def parse_summary(summary):
+    """What a game summary adds to the scoreboard: lines, referees, box-score lines, and the
+    pre-game injury report and ESPN prediction. Team-keyed parts are under "home"/"away".
+
+    The injury report and prediction describe the moment of the request, so they only mean
+    something for a game that hasn't started."""
+    comp = ((summary.get("header") or {}).get("competitions") or [{}])[0]
+    sides = {str((c.get("team") or {}).get("id") or c.get("id")): c.get("homeAway")
+             for c in comp.get("competitors") or []}
+    referees = [o.get("displayName") or o.get("fullName")
+                for o in (summary.get("gameInfo") or {}).get("officials") or []]
+    return {
+        **parse_lines(summary.get("pickcenter") or []),
+        "referees": [name for name in referees if name] or None,
+        "players": _box_lines(summary, sides),
+        "injuries": _injury_report(summary, sides),
+        "bpi_home_prob": _bpi(summary),
     }
 
 
 def parse_summary_moneylines(summary):
     """(home, away) moneylines from a game summary's pickcenter, else (None, None)."""
     return parse_moneylines(summary.get("pickcenter") or [])
+
+
+def _box_lines(summary, sides):
+    """{"home": [...], "away": [...]}: one line per listed player, or None before the game."""
+    box = {}
+    for team in (summary.get("boxscore") or {}).get("players") or []:
+        side = sides.get(str((team.get("team") or {}).get("id")))
+        block = (team.get("statistics") or [{}])[0]
+        keys = block.get("keys") or []
+        if side not in ("home", "away") or "minutes" not in keys:
+            continue
+        lines = []
+        for entry in block.get("athletes") or []:
+            athlete, stats = entry.get("athlete") or {}, entry.get("stats") or []
+            if not athlete.get("id"):
+                continue
+
+            def stat(key):
+                try:
+                    return int(float(str(stats[keys.index(key)]).split(":")[0]))
+                except (ValueError, IndexError):
+                    return 0
+
+            line = {"id": str(athlete["id"]), "name": athlete.get("displayName"),
+                    "min": stat("minutes"), "pts": stat("points"), "reb": stat("rebounds"),
+                    "ast": stat("assists"), "starter": bool(entry.get("starter"))}
+            reason = entry.get("reason")
+            if entry.get("didNotPlay") and reason and reason.upper() != "COACH'S DECISION":
+                line["out"] = reason
+            lines.append(line)
+        box[side] = lines
+    return box if len(box) == 2 else None
+
+
+def _injury_report(summary, sides):
+    report = {"home": [], "away": []}
+    for team in summary.get("injuries") or []:
+        side = sides.get(str((team.get("team") or {}).get("id")))
+        if side not in report:
+            continue
+        for injury in team.get("injuries") or []:
+            athlete = injury.get("athlete") or {}
+            if athlete.get("id"):
+                report[side].append({"id": str(athlete["id"]), "name": athlete.get("displayName"),
+                                     "status": injury.get("status")})
+    return report
+
+
+def _bpi(summary):
+    projection = _number(((summary.get("predictor") or {}).get("homeTeam") or {}).get("gameProjection"))
+    return projection / 100 if projection is not None and 0 <= projection <= 100 else None
+
+
+def _american(side, *keys):
+    for key in keys:
+        odds = parse_american(((side or {}).get(key) or {}).get("odds"))
+        if odds is not None:
+            return odds
+    return None
+
+
+def _line(side, *keys):
+    """A spread or total such as "-7.5", "+1.5" or "o221.5" as a number."""
+    for key in keys:
+        value = _number(str(((side or {}).get(key) or {}).get("line") or "").lstrip("ouOU"))
+        if value is not None:
+            return value
+    return None
+
+
+def _number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _record(competitor):
+    """(wins, losses) from a competitor's overall record such as "23-18", else (None, None)."""
+    for record in competitor.get("records") or []:
+        if record.get("name") == "overall" or record.get("type") == "total":
+            wins, _, losses = str(record.get("summary") or "").partition("-")
+            if wins.isdigit() and losses.isdigit():
+                return int(wins), int(losses)
+    return None, None
 
 
 def parse_moneylines(odds_list):
